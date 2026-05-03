@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>TSCM Sweep v2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Rajdhani:wght@400;500;600;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+:root {
+  --bg:      #07090d;  --bg2:   #0b0f17;  --bg3: #0f1520;
+  --card:    #111827;  --card2: #162030;
+  --border:  #1c2d3d;  --bord2: #243548;
+  --accent:  #00c8f0;  --acc2:  #007fa0;
+  --green:   #00e87a;  --grn2:  #00b85f;
+  --red:     #ff3333;  --org:   #ff8800;  --yel: #ffd000;
+  --text:    #ccdde8;  --txt2:  #6a90a8;  --txt3: #3a5568;
+  --glo:  0 0 14px rgba(0,200,240,.35);
+  --glo2: 0 0 18px rgba(255,51,51,.5);
+  --glo3: 0 0 14px rgba(0,232,122,.35);
+  --mono: 'JetBrains Mono', monospace;
+  --hud:  'Rajdhani', sans-serif;
+  --tit:  'Orbitron', monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font-family:var(--hud);font-size:14px;display:flex;flex-direction:column}
+
+/* scanline overlay */
+body::after{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,200,240,.018) 3px,rgba(0,200,240,.018) 4px);pointer-events:none;z-index:9999}
+
+/* ═══ TOPBAR ═══ */
+#topbar{
+  height:52px;display:flex;align-items:center;justify-content:space-between;
+  padding:0 20px;background:var(--bg2);
+  border-bottom:1px solid var(--bord2);flex-shrink:0;
+  position:relative;z-index:10;
+}
+#topbar::after{content:'';position:absolute;bottom:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--accent) 40%,var(--green) 60%,transparent);
+  animation:topline 6s ease-in-out infinite}
+@keyframes topline{0%,100%{opacity:.3;transform:scaleX(.6)}50%{opacity:1;transform:scaleX(1)}}
+
+.logo{font-family:var(--tit);font-size:19px;font-weight:900;color:var(--accent);
+  letter-spacing:5px;text-shadow:var(--glo)}
+.logo em{color:var(--green);font-style:normal}
+.topbar-mid{display:flex;gap:18px;align-items:center}
+.sensor-pill{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;
+  background:var(--bg3);border:1px solid var(--border);padding:4px 10px;border-radius:20px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--txt3)}
+.dot.on{background:var(--green);box-shadow:var(--glo3);animation:blink 2s infinite}
+.dot.sim{background:var(--yel)}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.topbar-right{font-family:var(--mono);font-size:10px;color:var(--txt2);text-align:right;line-height:1.9}
+
+/* ═══ SHELL ═══ */
+#shell{flex:1;display:flex;min-height:0}
+
+/* ═══ SIDEBAR ═══ */
+#sidebar{
+  width:200px;flex-shrink:0;
+  background:var(--bg2);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.nav-item{
+  display:flex;align-items:center;gap:10px;
+  padding:12px 16px;cursor:pointer;
+  border-left:3px solid transparent;
+  font-size:13px;font-weight:600;letter-spacing:.5px;
+  color:var(--txt2);transition:all .15s;position:relative;
+  user-select:none;
+}
+.nav-item:hover{color:var(--text);background:rgba(0,200,240,.05)}
+.nav-item.active{color:var(--accent);border-left-color:var(--accent);background:rgba(0,200,240,.08)}
+.nav-icon{font-size:16px;width:20px;text-align:center;flex-shrink:0}
+.nav-badge{
+  margin-left:auto;background:var(--red);color:#fff;
+  font-family:var(--mono);font-size:9px;padding:2px 6px;border-radius:10px;
+  display:none;
+}
+.nav-badge.show{display:inline-block}
+.sidebar-bottom{margin-top:auto;padding:12px;border-top:1px solid var(--border)}
+.mode-chip{
+  text-align:center;font-family:var(--mono);font-size:10px;
+  padding:7px;border:1px solid var(--border);border-radius:3px;
+  color:var(--txt3);letter-spacing:2px;
+}
+.mode-chip.sweep{color:var(--green);border-color:var(--grn2);animation:blink 1.5s infinite}
+.mode-chip.alert{color:var(--red);border-color:var(--red);animation:blink .7s infinite}
+
+/* ═══ CONTENT ═══ */
+#content{flex:1;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.tab{display:none;flex:1;overflow:hidden;flex-direction:column}
+.tab.active{display:flex}
+
+/* inner scrollable area */
+.tab-body{flex:1;overflow-y:auto;padding:20px}
+
+/* ═══ CARDS ═══ */
+.card{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:16px;margin-bottom:14px}
+.card-title{font-family:var(--tit);font-size:10px;letter-spacing:3px;color:var(--accent);
+  margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card-title em{color:var(--txt3);font-style:normal;font-size:9px}
+.card-row{display:flex;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.card-row>.card{flex:1;min-width:200px;margin-bottom:0}
+
+/* ═══ FORMS ═══ */
+label.lbl{display:block;font-size:10px;font-weight:700;letter-spacing:1.5px;
+  color:var(--txt2);text-transform:uppercase;margin-bottom:5px}
+input[type=number],input[type=text],select{
+  width:100%;background:var(--bg3);border:1px solid var(--bord2);
+  color:var(--text);font-family:var(--mono);font-size:12px;
+  padding:8px 10px;border-radius:3px;outline:none;transition:border-color .15s;
+}
+input:focus,select:focus{border-color:var(--accent);box-shadow:0 0 8px rgba(0,200,240,.15)}
+.field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.field-row.x3{grid-template-columns:1fr 1fr 1fr}
+
+/* ═══ BUTTONS ═══ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;
+  padding:9px 16px;border-radius:3px;cursor:pointer;font-family:var(--hud);
+  font-size:12px;font-weight:700;letter-spacing:1.5px;text-transform:uppercase;
+  border:1px solid var(--border);color:var(--txt2);background:transparent;
+  transition:all .15s;user-select:none;
+}
+.btn:hover{color:var(--text);border-color:var(--acc2);background:rgba(0,200,240,.05)}
+.btn.pri{background:rgba(0,200,240,.1);border-color:var(--accent);color:var(--accent)}
+.btn.pri:hover{background:rgba(0,200,240,.2);box-shadow:var(--glo)}
+.btn.grn{background:rgba(0,232,122,.08);border-color:var(--grn2);color:var(--green)}
+.btn.grn:hover{background:rgba(0,232,122,.18);box-shadow:var(--glo3)}
+.btn.red{border-color:#ff333344;color:var(--red)}
+.btn.red:hover{background:rgba(255,51,51,.1);box-shadow:var(--glo2)}
+.btn.full{width:100%;margin-bottom:8px}
+.btn:disabled{opacity:.3;cursor:not-allowed}
+.btn-row{display:flex;gap:8px;margin-top:4px}
+.btn-row .btn{flex:1}
+
+/* ═══ STAT BOXES ═══ */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;
+  background:var(--border);margin-bottom:16px}
+.stat{background:var(--card);padding:14px;text-align:center}
+.stat-val{font-family:var(--tit);font-size:26px;font-weight:700;color:var(--accent);line-height:1}
+.stat-val.red{color:var(--red);text-shadow:var(--glo2)}
+.stat-val.org{color:var(--org)}
+.stat-val.grn{color:var(--green)}
+.stat-lbl{font-size:9px;letter-spacing:1.5px;color:var(--txt3);text-transform:uppercase;margin-top:3px}
+
+/* ═══ HEAT MAP ═══ */
+#hm-wrap{
+  flex:1;position:relative;
+  display:flex;align-items:center;justify-content:center;
+  overflow:hidden;padding:16px;background:var(--bg);
+}
+#hm-canvas{display:block;cursor:crosshair;image-rendering:pixelated;max-width:100%;max-height:100%}
+#hm-cursor{
+  position:absolute;width:26px;height:26px;border-radius:50%;
+  border:2px solid var(--accent);pointer-events:none;
+  box-shadow:0 0 12px var(--accent),0 0 0 5px rgba(0,200,240,.12);
+  display:none;transition:left .15s,top .15s;
+}
+#hm-cursor::after{content:'';position:absolute;top:50%;left:50%;
+  width:6px;height:6px;background:var(--accent);border-radius:50%;transform:translate(-50%,-50%)}
+.hm-toolbar{
+  padding:10px 20px;display:flex;align-items:center;gap:12px;
+  background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.hm-toolbar .btn{padding:6px 12px}
+.legend-bar{
+  width:90px;height:7px;border-radius:3px;
+  background:linear-gradient(90deg,#00e87a,#ffd000,#ff8800,#ff3333);
+}
+.pos-nav{
+  display:grid;grid-template-columns:repeat(3,34px);
+  gap:3px;
+}
+.pn{
+  width:34px;height:34px;display:flex;align-items:center;justify-content:center;
+  background:var(--bg3);border:1px solid var(--border);
+  font-size:16px;cursor:pointer;border-radius:2px;color:var(--txt2);
+  transition:all .1s;user-select:none;
+}
+.pn:hover{border-color:var(--accent);color:var(--accent)}
+.pn:active{background:rgba(0,200,240,.15)}
+.pn.ctr{cursor:default;font-size:9px;letter-spacing:1px;color:var(--txt3)}
+
+/* ═══ THREAT LIST ═══ */
+.threat-item{
+  background:var(--bg3);border:1px solid var(--border);
+  border-radius:3px;padding:10px 12px;margin-bottom:7px;
+  position:relative;overflow:hidden;animation:tin .3s ease;
+}
+@keyframes tin{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+.threat-item::before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px}
+.threat-item.CRITICAL::before{background:var(--red)}
+.threat-item.HIGH::before{background:var(--org)}
+.threat-item.MEDIUM::before{background:var(--yel)}
+.ti-head{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+.ti-label{font-size:12px;font-weight:700;padding-left:6px}
+.ti-label.CRITICAL{color:var(--red)}
+.ti-label.HIGH{color:var(--org)}
+.ti-label.MEDIUM{color:var(--yel)}
+.sev-badge{font-family:var(--mono);font-size:9px;padding:2px 7px;border-radius:2px;flex-shrink:0}
+.sev-badge.CRITICAL{background:rgba(255,51,51,.18);color:var(--red);border:1px solid #ff333338}
+.sev-badge.HIGH{background:rgba(255,136,0,.18);color:var(--org);border:1px solid #ff880038}
+.sev-badge.MEDIUM{background:rgba(255,208,0,.18);color:var(--yel);border:1px solid #ffd00038}
+.ti-detail{font-family:var(--mono);font-size:10px;color:var(--txt2);padding-left:6px;margin-top:4px;line-height:1.5}
+.ti-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:5px;padding-left:6px}
+.tag{font-family:var(--mono);font-size:9px;padding:1px 6px;background:rgba(0,200,240,.08);
+  border:1px solid rgba(0,200,240,.2);color:var(--acc2);border-radius:2px}
+
+/* ═══ LOG ═══ */
+#log{font-family:var(--mono);font-size:10px;color:var(--txt2);
+  padding:8px 12px;height:150px;overflow-y:auto;background:var(--bg);
+  border-top:1px solid var(--border);flex-shrink:0}
+#log .ll{line-height:1.8;animation:fin .2s}
+@keyframes fin{from{opacity:0}to{opacity:1}}
+#log .ll.info{color:var(--txt2)}
+#log .ll.warn{color:var(--yel)}
+#log .ll.alrt{color:var(--red)}
+#log .ll.ok  {color:var(--green)}
+
+/* ═══ PROGRESS BAR ═══ */
+#pbar-wrap{height:2px;background:var(--bg3);flex-shrink:0}
+#pbar{height:100%;background:linear-gradient(90deg,var(--accent),var(--green));width:0%;transition:width .4s}
+
+/* ═══ CAMERA GRID ═══ */
+.cam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.cam-card{
+  background:var(--bg3);border:1px solid var(--border);border-radius:4px;
+  padding:14px;position:relative;overflow:hidden;
+}
+.cam-card::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+.cam-card.CRITICAL::before{background:var(--red)}
+.cam-card.HIGH::before{background:var(--org)}
+.cam-card.MEDIUM::before{background:var(--yel)}
+.cam-ip{font-family:var(--mono);font-size:13px;font-weight:700;color:var(--accent);margin-bottom:5px}
+.cam-label{font-size:12px;font-weight:600;color:var(--text);margin-bottom:4px}
+.cam-detail{font-family:var(--mono);font-size:10px;color:var(--txt2);line-height:1.6}
+.cam-sensor{font-family:var(--mono);font-size:9px;padding:1px 6px;
+  border:1px solid var(--bord2);color:var(--txt2);border-radius:2px;display:inline-block;margin-top:5px}
+
+/* ═══ REPORT ═══ */
+#report-out{
+  font-family:var(--mono);font-size:11px;color:var(--txt2);
+  background:var(--bg3);border:1px solid var(--border);padding:16px;border-radius:3px;
+  white-space:pre-wrap;line-height:1.8;max-height:500px;overflow-y:auto;
+}
+
+/* ═══ WIZARD ═══ */
+.wizard-steps{display:flex;gap:0;margin-bottom:20px}
+.wstep{
+  flex:1;padding:10px 12px;text-align:center;background:var(--bg3);
+  border:1px solid var(--border);font-size:11px;letter-spacing:1px;color:var(--txt3);
+  position:relative;
+}
+.wstep:not(:first-child){border-left:none}
+.wstep.active{background:rgba(0,200,240,.1);color:var(--accent);border-color:var(--accent)}
+.wstep.done{background:rgba(0,232,122,.08);color:var(--grn2);border-color:var(--grn2)}
+.wstep-num{font-family:var(--tit);font-size:16px;display:block;margin-bottom:2px}
+
+/* ═══ SCROLL ═══ */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:var(--bg)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+::-webkit-scrollbar-thumb:hover{background:var(--bord2)}
+
+/* ═══ EMPTY STATES ═══ */
+.empty{text-align:center;padding:40px 20px;color:var(--txt3)}
+.empty-icon{font-size:36px;margin-bottom:10px}
+.empty-msg{font-size:12px;line-height:2}
+.empty-sub{font-family:var(--mono);font-size:10px;margin-top:8px}
+
+/* ═══ NOTIFICATION TOAST ═══ */
+#toast{
+  position:fixed;top:64px;right:16px;z-index:1000;
+  background:var(--card);border:1px solid var(--red);border-radius:4px;
+  padding:12px 16px;min-width:260px;display:none;
+  animation:tslide .3s ease;
+}
+@keyframes tslide{from{transform:translateX(120%);opacity:0}to{transform:none;opacity:1}}
+#toast.show{display:block}
+#toast-close{float:right;cursor:pointer;color:var(--txt3)}
+
+/* ═══ BOTTOMBAR ═══ */
+#bottombar{
+  height:30px;display:flex;align-items:center;padding:0 16px;gap:20px;
+  background:var(--bg2);border-top:1px solid var(--border);
+  font-family:var(--mono);font-size:10px;color:var(--txt3);flex-shrink:0;
+}
+#bb-mode{color:var(--accent)}
+.bb-sep{color:var(--border);margin:0 4px}
+
+/* ═══ RF SPECTRUM BAR ═══ */
+.spectrum-bars{
+  display:flex;align-items:flex-end;gap:2px;height:80px;
+  background:var(--bg3);border:1px solid var(--border);border-radius:3px;
+  padding:6px 8px;overflow:hidden;
+}
+.spec-bar{flex:1;min-width:4px;border-radius:1px 1px 0 0;transition:height .3s;
+  background:linear-gradient(to top,var(--acc2),var(--accent))}
+.spec-bar.hot{background:linear-gradient(to top,var(--org),var(--red))}
+</style>
+</head>
+<body>
+
+<!-- ═══ TOPBAR ═══ -->
+<div id="topbar">
+  <div class="logo">TSCM<em>//</em>SWEEP <span style="font-size:11px;color:var(--txt3);letter-spacing:2px;">v2</span></div>
+  <div class="topbar-mid" id="sensor-pills">
+    <div class="sensor-pill"><div class="dot" id="dot-rf"></div><span id="lbl-rf">RTL-SDR</span></div>
+    <div class="sensor-pill"><div class="dot" id="dot-bt"></div><span id="lbl-bt">SNIFFLE-BT</span></div>
+    <div class="sensor-pill"><div class="dot" id="dot-wifi"></div><span id="lbl-wifi">ALFA-WIFI</span></div>
+    <div class="sensor-pill"><div class="dot on" id="dot-cam"></div><span id="lbl-cam">CAM-DETECT</span></div>
+  </div>
+  <div class="topbar-right">
+    <div id="clock" style="font-size:13px;color:var(--text)">--:--:--</div>
+    <div>RPi3 · TSCM PLATFORM</div>
+  </div>
+</div>
+
+<!-- ═══ SHELL ═══ -->
+<div id="shell">
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <div id="sidebar">
+    <div class="nav-item active" onclick="goto('dash')" id="nav-dash">
+      <span class="nav-icon">⊞</span> Dashboard
+    </div>
+    <div class="nav-item" onclick="goto('sweep')" id="nav-sweep">
+      <span class="nav-icon">◉</span> Sweep Setup
+    </div>
+    <div class="nav-item" onclick="goto('heatmap')" id="nav-heatmap">
+      <span class="nav-icon">⬛</span> Heat Map
+    </div>
+    <div class="nav-item" onclick="goto('rf')" id="nav-rf">
+      <span class="nav-icon">📡</span> RF Scanner
+    </div>
+    <div class="nav-item" onclick="goto('bt')" id="nav-bt">
+      <span class="nav-icon">🔵</span> Bluetooth
+    </div>
+    <div class="nav-item" onclick="goto('wifi')" id="nav-wifi">
+      <span class="nav-icon">📶</span> WiFi
+    </div>
+    <div class="nav-item" onclick="goto('camera')" id="nav-camera">
+      <span class="nav-icon">📷</span> Camera Detect
+      <span class="nav-badge" id="badge-cam">0</span>
+    </div>
+    <div class="nav-item" onclick="goto('threats')" id="nav-threats">
+      <span class="nav-icon">⚠</span> Threats
+      <span class="nav-badge" id="badge-threats">0</span>
+    </div>
+    <div class="nav-item" onclick="goto('report')" id="nav-report">
+      <span class="nav-icon">📄</span> Report
+    </div>
+    <div class="sidebar-bottom">
+      <div class="mode-chip" id="mode-chip">◉ IDLE</div>
+    </div>
+  </div>
+
+  <!-- ═══ CONTENT ═══ -->
+  <div id="content">
+
+    <!-- ╔═ DASHBOARD ═╗ -->
+    <div class="tab active" id="tab-dash">
+      <div class="tab-body">
+        <div class="stats-row">
+          <div class="stat"><div class="stat-val" id="ds-cells">0</div><div class="stat-lbl">Cells Scanned</div></div>
+          <div class="stat"><div class="stat-val red" id="ds-threats">0</div><div class="stat-lbl">Threats Found</div></div>
+          <div class="stat"><div class="stat-val" id="ds-maxrisk" style="color:var(--green)">--</div><div class="stat-lbl">Max Risk Score</div></div>
+          <div class="stat"><div class="stat-val" id="ds-elapsed">00:00</div><div class="stat-lbl">Elapsed Time</div></div>
+        </div>
+
+        <div class="card-row">
+          <div class="card" style="flex:2">
+            <div class="card-title">◈ QUICK START GUIDE</div>
+            <div class="wizard-steps">
+              <div class="wstep active" id="ws1"><span class="wstep-num">1</span>Configure</div>
+              <div class="wstep"        id="ws2"><span class="wstep-num">2</span>Sweep</div>
+              <div class="wstep"        id="ws3"><span class="wstep-num">3</span>Analyze</div>
+              <div class="wstep"        id="ws4"><span class="wstep-num">4</span>Report</div>
+            </div>
+            <div style="color:var(--txt2);font-size:13px;line-height:2">
+              <b style="color:var(--accent)">Step 1 — Configure Room</b><br>
+              Go to <b>Sweep Setup</b> and set your room dimensions and grid resolution.<br><br>
+              <b style="color:var(--accent)">Step 2 — Walk the Grid</b><br>
+              Press <b>Begin Sweep</b>. Move to each grid position and press
+              <kbd style="background:var(--bg3);border:1px solid var(--bord2);padding:2px 6px;border-radius:2px;font-family:var(--mono);font-size:11px">SPACE</kbd>
+              or the <b>Log Position</b> button. Arrow keys move your cursor.<br><br>
+              <b style="color:var(--accent)">Step 3 — Run Camera Scan</b><br>
+              Go to <b>Camera Detect</b> and click <b>Scan Network</b> to find hidden cameras on the local network.<br><br>
+              <b style="color:var(--accent)">Step 4 — Review &amp; Export</b><br>
+              All detected threats appear in <b>Threats</b>. Export a full PDF-style report from <b>Report</b>.
+            </div>
+          </div>
+          <div class="card" style="flex:1">
+            <div class="card-title">◈ SENSOR STATUS</div>
+            <div id="dash-sensors" style="display:flex;flex-direction:column;gap:8px"></div>
+            <div style="margin-top:14px">
+              <div class="card-title" style="margin-bottom:8px">◈ QUICK SCAN</div>
+              <button class="btn grn full" onclick="quickScan()">⚡ Single-Point Scan</button>
+              <button class="btn full"     onclick="goto('camera');camScan()">📷 Network Camera Scan</button>
+              <button class="btn full"     onclick="goto('sweep')">◉ Full Room Sweep →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Recent threats on dashboard -->
+        <div class="card">
+          <div class="card-title">◈ RECENT THREATS <em id="dt-count"></em></div>
+          <div id="dash-threats">
+            <div class="empty"><div class="empty-icon">✓</div>
+              <div class="empty-msg">No threats detected yet.</div>
+              <div class="empty-sub">Begin a sweep or run a camera scan.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="log"></div>
+    </div>
+
+    <!-- ╔═ SWEEP SETUP ═╗ -->
+    <div class="tab" id="tab-sweep">
+      <div class="tab-body">
+        <div class="card-row">
+          <div class="card" style="flex:1">
+            <div class="card-title">◈ ROOM CONFIGURATION</div>
+            <div class="field-row">
+              <div><label class="lbl">Room Width (m)</label><input type="number" id="room-w" value="10" min="2" max="100"></div>
+              <div><label class="lbl">Room Depth (m)</label><input type="number" id="room-d" value="10" min="2" max="100"></div>
+            </div>
+            <div class="field-row">
+              <div><label class="lbl">Grid Columns</label><input type="number" id="gc" value="8" min="2" max="20"></div>
+              <div><label class="lbl">Grid Rows</label>   <input type="number" id="gr" value="8" min="2" max="20"></div>
+            </div>
+            <div style="font-size:11px;color:var(--txt3);font-family:var(--mono);margin-top:2px;margin-bottom:14px">
+              Tip: 8×8 = 64 positions. Increase for large rooms (&gt;20m).
+            </div>
+            <button class="btn pri full" id="btn-start" onclick="startSweep()">▶ BEGIN SWEEP</button>
+            <button class="btn red full" id="btn-stop"  onclick="stopSweep()" disabled>■ ABORT SWEEP</button>
+          </div>
+
+          <div class="card" style="flex:1">
+            <div class="card-title">◈ POSITION NAVIGATOR</div>
+            <div style="text-align:center;font-family:var(--mono);font-size:11px;color:var(--accent);margin-bottom:8px">
+              X: <span id="px">0</span> &nbsp;|&nbsp; Y: <span id="py">0</span>
+            </div>
+            <div class="pos-nav" style="margin:0 auto 12px;width:fit-content">
+              <div class="pn" onclick="mv(-1,-1)">↖</div><div class="pn" onclick="mv(0,-1)">↑</div><div class="pn" onclick="mv(1,-1)">↗</div>
+              <div class="pn" onclick="mv(-1,0)">←</div><div class="pn ctr">HERE</div><div class="pn" onclick="mv(1,0)">→</div>
+              <div class="pn" onclick="mv(-1,1)">↙</div><div class="pn" onclick="mv(0,1)">↓</div><div class="pn" onclick="mv(1,1)">↘</div>
+            </div>
+            <button class="btn grn full" id="btn-log" onclick="logPos()" disabled>◉ LOG THIS POSITION</button>
+            <div style="font-size:10px;color:var(--txt3);font-family:var(--mono);text-align:center;margin-top:8px">
+              Arrow keys + SPACE also work
+            </div>
+          </div>
+
+          <div class="card" style="flex:1">
+            <div class="card-title">◈ SWEEP PROGRESS</div>
+            <div class="stats-row" style="grid-template-columns:1fr 1fr;margin-bottom:12px">
+              <div class="stat"><div class="stat-val" id="sp-cells">0</div><div class="stat-lbl">Logged</div></div>
+              <div class="stat"><div class="stat-val" id="sp-total">--</div><div class="stat-lbl">Total Grid</div></div>
+            </div>
+            <div id="pbar-wrap"><div id="pbar"></div></div>
+            <div style="margin-top:12px;font-size:10px;font-family:var(--mono);color:var(--txt3)">
+              <b style="color:var(--txt2)">Pro sweep pattern (S-curve):</b><br>
+              Start corner → sweep each row<br>
+              alternating direction. Cover outlets,<br>
+              smoke detectors &amp; clocks last.
+            </div>
+            <div style="margin-top:10px;padding:8px;background:var(--bg3);border:1px solid var(--border);border-radius:3px;
+              font-family:var(--mono);font-size:9px;color:var(--txt2)">
+              SCAN PATTERN:<br>
+              <span style="color:var(--accent)">→ → → → ↓</span><br>
+              <span style="color:var(--green)">← ← ← ← ↓</span><br>
+              <span style="color:var(--accent)">→ → → → ↓</span><br>
+              <span style="color:var(--green)">← ← ← ← ↓</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Last scan result -->
+        <div class="card" id="last-scan-card" style="display:none">
+          <div class="card-title">◈ LAST POSITION SCAN RESULT</div>
+          <div id="last-scan-content"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ HEAT MAP ═╗ -->
+    <div class="tab" id="tab-heatmap" style="overflow:hidden">
+      <div class="hm-toolbar">
+        <div class="pos-nav">
+          <div class="pn" onclick="mv(-1,-1)" style="width:28px;height:28px;font-size:12px">↖</div>
+          <div class="pn" onclick="mv(0,-1)"  style="width:28px;height:28px;font-size:12px">↑</div>
+          <div class="pn" onclick="mv(1,-1)"  style="width:28px;height:28px;font-size:12px">↗</div>
+          <div class="pn" onclick="mv(-1,0)"  style="width:28px;height:28px;font-size:12px">←</div>
+          <div class="pn ctr" style="width:28px;height:28px;font-size:8px">POS</div>
+          <div class="pn" onclick="mv(1,0)"   style="width:28px;height:28px;font-size:12px">→</div>
+          <div class="pn" onclick="mv(-1,1)"  style="width:28px;height:28px;font-size:12px">↙</div>
+          <div class="pn" onclick="mv(0,1)"   style="width:28px;height:28px;font-size:12px">↓</div>
+          <div class="pn" onclick="mv(1,1)"   style="width:28px;height:28px;font-size:12px">↘</div>
+        </div>
+        <button class="btn grn" onclick="logPos()" id="hm-log-btn" disabled>◉ LOG</button>
+        <div style="display:flex;align-items:center;gap:8px;margin-left:8px;font-family:var(--mono);font-size:10px;color:var(--txt2)">
+          <span>CLEAR</span><div class="legend-bar"></div><span>CRITICAL</span>
+        </div>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--txt2);margin-left:auto">
+          POS: <span id="hm-pos" style="color:var(--accent)">0,0</span>
+          &nbsp;|&nbsp; CELLS: <span id="hm-cells">0</span>
+        </div>
+      </div>
+      <div id="hm-wrap">
+        <canvas id="hm-canvas"></canvas>
+        <div id="hm-cursor"></div>
+      </div>
+    </div>
+
+    <!-- ╔═ RF SCANNER ═╗ -->
+    <div class="tab" id="tab-rf">
+      <div class="tab-body">
+        <div class="card">
+          <div class="card-title">◈ RF SPECTRUM OVERVIEW</div>
+          <div class="spectrum-bars" id="spec-bars">
+            <!-- filled by JS -->
+          </div>
+          <div style="display:flex;justify-content:space-between;font-family:var(--mono);font-size:9px;color:var(--txt3);margin-top:4px;padding:0 4px">
+            <span>88 MHz</span><span>315</span><span>433</span><span>868</span><span>900</span><span>1.8G</span><span>2.4G</span><span>5.8G</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">◈ RF ANOMALIES <em id="rf-anom-count">0 detected</em></div>
+          <div id="rf-anomaly-list">
+            <div class="empty"><div class="empty-icon">📡</div>
+              <div class="empty-msg">No RF anomalies detected.</div>
+              <div class="empty-sub">Run a sweep to populate this view.</div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">◈ BAND DETAIL</div>
+          <div id="rf-band-detail" style="font-family:var(--mono);font-size:11px;color:var(--txt2);line-height:2">
+            Awaiting scan data...
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ BLUETOOTH ═╗ -->
+    <div class="tab" id="tab-bt">
+      <div class="tab-body">
+        <div class="card">
+          <div class="card-title">◈ BLUETOOTH / BLE DEVICES</div>
+          <div class="stats-row" style="margin-bottom:14px">
+            <div class="stat"><div class="stat-val" id="bt-total">0</div><div class="stat-lbl">Total Seen</div></div>
+            <div class="stat"><div class="stat-val org" id="bt-close">0</div><div class="stat-lbl">Close Range</div></div>
+            <div class="stat"><div class="stat-val red" id="bt-anom">0</div><div class="stat-lbl">Anomalies</div></div>
+            <div class="stat"><div class="stat-val" id="bt-src" style="font-size:11px">SIM</div><div class="stat-lbl">Source</div></div>
+          </div>
+          <div id="bt-device-list">
+            <div class="empty"><div class="empty-icon">🔵</div>
+              <div class="empty-msg">No Bluetooth devices logged yet.</div>
+              <div class="empty-sub">Scan a position to see BT devices.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ WIFI ═╗ -->
+    <div class="tab" id="tab-wifi">
+      <div class="tab-body">
+        <div class="card">
+          <div class="card-title">◈ WiFi ACCESS POINTS</div>
+          <div class="stats-row" style="margin-bottom:14px">
+            <div class="stat"><div class="stat-val" id="wifi-aps">0</div><div class="stat-lbl">APs Seen</div></div>
+            <div class="stat"><div class="stat-val org" id="wifi-close">0</div><div class="stat-lbl">Close APs</div></div>
+            <div class="stat"><div class="stat-val red" id="wifi-hidden">0</div><div class="stat-lbl">Hidden SSIDs</div></div>
+            <div class="stat"><div class="stat-val red" id="wifi-anom">0</div><div class="stat-lbl">Anomalies</div></div>
+          </div>
+          <div id="wifi-ap-list">
+            <div class="empty"><div class="empty-icon">📶</div>
+              <div class="empty-msg">No WiFi data yet. Connect Alfa adapter.</div>
+              <div class="empty-sub">APs will populate after first sweep position.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ CAMERA DETECT ═╗ -->
+    <div class="tab" id="tab-camera">
+      <div class="tab-body">
+        <div class="card">
+          <div class="card-title">◈ CAMERA DETECTION — Network Scan</div>
+          <div style="color:var(--txt2);font-size:12px;line-height:2;margin-bottom:14px">
+            Scans local network for hidden IP cameras using:
+            <span class="tag">RTSP probe</span>
+            <span class="tag">ONVIF WS-Discovery</span>
+            <span class="tag">UPnP/SSDP</span>
+            <span class="tag">nmap port scan</span>
+            <span class="tag">Camera OUI DB</span>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button class="btn pri" id="cam-scan-btn" onclick="camScan()">📷 Scan Network for Cameras</button>
+            <div style="font-family:var(--mono);font-size:11px;color:var(--txt2)">
+              Network: <span id="cam-network" style="color:var(--accent)">detecting...</span>
+            </div>
+            <div id="cam-spin" style="display:none;font-family:var(--mono);font-size:11px;color:var(--grn2);animation:blink 1s infinite">
+              ◉ SCANNING...
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">◈ DETECTED CAMERAS <em id="cam-count">0 found</em></div>
+          <div class="cam-grid" id="cam-grid">
+            <div class="empty" style="grid-column:1/-1"><div class="empty-icon">📷</div>
+              <div class="empty-msg">No cameras detected. Click Scan Network to begin.</div>
+              <div class="empty-sub">Runs RTSP probe, ONVIF, UPnP, and nmap scan.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">◈ RTSP STREAMS FOUND</div>
+          <div id="rtsp-list">
+            <div style="font-family:var(--mono);font-size:11px;color:var(--txt3)">No active RTSP streams detected.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">◈ ONVIF CAMERAS</div>
+          <div id="onvif-list">
+            <div style="font-family:var(--mono);font-size:11px;color:var(--txt3)">No ONVIF cameras responded.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ THREATS ═╗ -->
+    <div class="tab" id="tab-threats">
+      <div class="tab-body">
+        <div class="stats-row">
+          <div class="stat"><div class="stat-val red" id="th-total">0</div><div class="stat-lbl">Total Threats</div></div>
+          <div class="stat"><div class="stat-val red" id="th-crit">0</div><div class="stat-lbl">Critical</div></div>
+          <div class="stat"><div class="stat-val org" id="th-high">0</div><div class="stat-lbl">High</div></div>
+          <div class="stat"><div class="stat-val yel" id="th-med" style="color:var(--yel)">0</div><div class="stat-lbl">Medium</div></div>
+        </div>
+        <div class="card">
+          <div class="card-title">◈ ALL THREATS (newest first)</div>
+          <div id="all-threats">
+            <div class="empty"><div class="empty-icon">✓</div>
+              <div class="empty-msg">No threats detected. Area appears clear.</div>
+              <div class="empty-sub">Start a sweep or camera scan to begin analysis.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ╔═ REPORT ═╗ -->
+    <div class="tab" id="tab-report">
+      <div class="tab-body">
+        <div class="card">
+          <div class="card-title">◈ SWEEP REPORT</div>
+          <div class="btn-row" style="margin-bottom:16px">
+            <button class="btn pri" onclick="genReport()">⟳ Generate Report</button>
+            <button class="btn"     onclick="copyReport()">⎘ Copy to Clipboard</button>
+            <button class="btn"     onclick="printReport()">⎙ Print / Save PDF</button>
+          </div>
+          <div id="report-out">Generate a report to see full sweep results...</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end #content -->
+</div><!-- end #shell -->
+
+<!-- ═══ BOTTOMBAR ═══ -->
+<div id="bottombar">
+  <span id="bb-mode" style="color:var(--accent)">◉ STANDBY</span>
+  <span class="bb-sep">|</span>
+  <span id="bb-peak">PEAK RF: -- dBm</span>
+  <span class="bb-sep">|</span>
+  <span id="bb-bt">BT: 0 devices</span>
+  <span class="bb-sep">|</span>
+  <span id="bb-wifi">WiFi: 0 APs</span>
+  <span class="bb-sep">|</span>
+  <span>Arrow keys + SPACE to navigate &amp; log</span>
+</div>
+
+<!-- ═══ TOAST ═══ -->
+<div id="toast">
+  <span id="toast-close" onclick="document.getElementById('toast').classList.remove('show')">✕</span>
+  <div id="toast-body"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════════
+//  TSCM UI v2 — Main Script
+// ═══════════════════════════════════════════════════════════════════
+const sock = io();
+
+// ── State ─────────────────────────────────────────────────────────
+const S = {
+  sweeping: false,
+  x: 0, y: 0,
+  cols: 8, rows: 8,
+  heatData: {},           // "x,y" -> cell
+  threats: [],
+  maxRisk: 0, scanCount: 0,
+  startTime: null,
+  allBtDevices: {},       // mac -> device
+  allWifiAPs: {},         // bssid -> ap
+  rfBands: [],
+  sensors: {rf:false,bt:false,wifi:false,cam:true},
+};
+
+// ── Canvas ────────────────────────────────────────────────────────
+const C  = document.getElementById('hm-canvas');
+const cx = C.getContext('2d');
+let cw=0, ch=0;
+
+// ── Navigation ────────────────────────────────────────────────────
+function goto(id) {
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active'));
+  document.getElementById('tab-'+id).classList.add('active');
+  document.getElementById('nav-'+id).classList.add('active');
+  if (id==='heatmap') { initCanvas(); moveCursor(S.x,S.y); }
+}
+
+// ── Socket events ─────────────────────────────────────────────────
+sock.on('connect',    () => { log('TSCM v2 backend connected','ok'); fetchStatus(); });
+sock.on('sweep_status', d => { log(d.msg,'info'); setMode(d.mode); });
+sock.on('scanning_position', d => {
+  log(`Scanning X:${d.x} Y:${d.y}...`,'info');
+  setActivity(`◉ SCANNING  X:${d.x}  Y:${d.y}`);
+});
+sock.on('position_reading', d => { onReading(d); });
+sock.on('heat_update', data => { data.forEach(c=>{ S.heatData[`${c.x},${c.y}`]=c; }); drawHeat(); });
+sock.on('threat_detected', t => { addThreat(t); showToast(t); });
+sock.on('sweep_complete', sum => { log(`Sweep complete — ${sum.cells} cells, ${sum.threats} threats`,'ok'); setMode('idle'); });
+sock.on('camera_scanning', () => { log('Camera network scan running...','info'); });
+sock.on('camera_results', d => { renderCameraResults(d); });
+
+// ── Status ────────────────────────────────────────────────────────
+async function fetchStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    S.sensors = {rf:d.rf,bt:d.bt,wifi:d.wifi,cam:d.cam};
+    updateSensorUI(d);
+    document.getElementById('cam-network').textContent = d.network||'unknown';
+  } catch(e) { log('Cannot reach backend. Is app.py running?','alrt'); }
+}
+
+function updateSensorUI(d) {
+  const map=[['rf','RTL-SDR'],['bt','BT/Sniffle'],['wifi','Alfa-WiFi'],['cam','Cam-Detect']];
+  for (const [k,label] of map) {
+    const online = d[k];
+    const el = document.getElementById('dot-'+k);
+    if (el) { el.className = online?'dot on':'dot sim'; }
+  }
+  // Build dash sensor cards
+  const c = document.getElementById('dash-sensors');
+  c.innerHTML = '';
+  for (const [k,label] of map) {
+    const on = d[k];
+    c.innerHTML += `<div style="display:flex;justify-content:space-between;align-items:center;
+      padding:8px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:3px">
+      <div><div style="font-weight:600;font-size:12px">${label}</div>
+      <div style="font-size:10px;color:var(--txt3);font-family:var(--mono)">${k==='cam'?'Network detection':k+' hardware'}</div></div>
+      <div style="font-family:var(--mono);font-size:10px;color:${on?'var(--green)':'var(--yel)'}">${on?'ONLINE':'SIM'}</div>
+    </div>`;
+  }
+}
+
+// ── Sweep controls ─────────────────────────────────────────────────
+async function startSweep() {
+  S.cols = parseInt(document.getElementById('gc').value)||8;
+  S.rows = parseInt(document.getElementById('gr').value)||8;
+  const r = await fetch('/api/sweep/start',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({cols:S.cols,rows:S.rows}),
+  });
+  const d = await r.json();
+  if (d.ok) {
+    S.sweeping=true; S.startTime=Date.now();
+    S.heatData={}; S.threats=[]; S.scanCount=0; S.maxRisk=0;
+    document.getElementById('btn-start').disabled=true;
+    document.getElementById('btn-stop').disabled=false;
+    document.getElementById('btn-log').disabled=false;
+    document.getElementById('hm-log-btn').disabled=false;
+    document.getElementById('sp-total').textContent=S.cols*S.rows;
+    setMode('sweeping'); setStep(2);
+    initCanvas(); moveCursor(0,0);
+    document.getElementById('hm-cursor').style.display='block';
+    startTimer();
+    log(`Sweep started — ${S.cols}×${S.rows} grid (${S.cols*S.rows} positions)`,'ok');
+  }
+}
+
+async function stopSweep() {
+  await fetch('/api/sweep/stop',{method:'POST'});
+  S.sweeping=false;
+  document.getElementById('btn-start').disabled=false;
+  document.getElementById('btn-stop').disabled=true;
+  document.getElementById('btn-log').disabled=true;
+  document.getElementById('hm-log-btn').disabled=true;
+  setMode('idle');
+}
+
+async function logPos() {
+  if (!S.sweeping) return;
+  await fetch('/api/sweep/log',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({x:S.x,y:S.y}),
+  });
+}
+
+async function quickScan() {
+  log('Quick scan running...','info');
+  const r = await fetch('/api/quick',{method:'POST'});
+  const d = await r.json();
+  onReading(d);
+  showToast({label:`Quick Scan — Risk ${Math.round(d.risk_score)} [${d.risk_level}]`,
+    severity:d.risk_level==='CRITICAL'?'CRITICAL':d.risk_level,detail:'Single-point scan complete'});
+}
+
+async function camScan() {
+  document.getElementById('cam-scan-btn').disabled=true;
+  document.getElementById('cam-spin').style.display='block';
+  document.getElementById('cam-grid').innerHTML='<div class="empty" style="grid-column:1/-1"><div class="empty-icon" style="animation:blink 1s infinite">◉</div><div class="empty-msg">Scanning network...</div><div class="empty-sub">ONVIF · SSDP · RTSP · nmap</div></div>';
+  log('Camera scan started — this may take up to 30 seconds','info');
+  try {
+    const r = await fetch('/api/camera/scan',{method:'POST'});
+    const d = await r.json();
+    renderCameraResults(d);
+  } catch(e) { log('Camera scan error','alrt'); }
+  document.getElementById('cam-scan-btn').disabled=false;
+  document.getElementById('cam-spin').style.display='none';
+  setStep(3);
+}
+
+// ── Reading handler ────────────────────────────────────────────────
+function onReading(d) {
+  S.scanCount++;
+  if (d.risk_score > S.maxRisk) {
+    S.maxRisk = d.risk_score;
+    const el = document.getElementById('ds-maxrisk');
+    el.textContent = Math.round(d.risk_score);
+    el.style.color = riskColor(d.risk_score);
+  }
+  document.getElementById('ds-cells').textContent = S.scanCount;
+  document.getElementById('sp-cells').textContent = S.scanCount;
+  document.getElementById('hm-cells').textContent = S.scanCount;
+
+  // Update heat data
+  S.heatData[`${d.x},${d.y}`] = {x:d.x,y:d.y,risk_score:d.risk_score,risk_level:d.risk_level,threats:d.threats};
+  drawHeat();
+
+  // RF data
+  if (d.rf) {
+    S.rfBands = d.rf.bands||[];
+    document.getElementById('bb-peak').textContent = `PEAK RF: ${(d.rf.peak_dbm||0).toFixed(1)} dBm`;
+    updateRFView(d.rf);
+  }
+  // BT data
+  if (d.bt) {
+    document.getElementById('bb-bt').textContent = `BT: ${d.bt.device_count||0} devices`;
+    updateBTView(d.bt);
+  }
+  // WiFi data
+  if (d.wifi) {
+    document.getElementById('bb-wifi').textContent = `WiFi: ${d.wifi.ap_count||0} APs`;
+    updateWifiView(d.wifi);
+  }
+
+  // Show last scan on sweep tab
+  showLastScan(d);
+}
+
+function showLastScan(d) {
+  const card = document.getElementById('last-scan-card');
+  card.style.display='block';
+  const c = riskColor(d.risk_score);
+  document.getElementById('last-scan-content').innerHTML = `
+    <div style="display:flex;gap:20px;flex-wrap:wrap">
+      <div style="font-family:var(--mono);font-size:12px;line-height:2.2;color:var(--txt2)">
+        <span style="color:var(--txt3)">Position:</span> <b style="color:var(--accent)">X:${d.x} Y:${d.y}</b><br>
+        <span style="color:var(--txt3)">Risk Score:</span> <b style="color:${c};font-size:20px">${Math.round(d.risk_score)}</b>
+        <span style="color:${c}"> [${d.risk_level}]</span><br>
+        <span style="color:var(--txt3)">RF Peak:</span> ${(d.rf?.peak_dbm||0).toFixed(1)} dBm &nbsp;
+        <span style="color:var(--txt3)">RF Anoms:</span> ${d.rf?.anomaly_count||0}<br>
+        <span style="color:var(--txt3)">BT Devices:</span> ${d.bt?.device_count||0} &nbsp;
+        <span style="color:var(--txt3)">Close BT:</span> ${d.bt?.close_device_count||0}<br>
+        <span style="color:var(--txt3)">WiFi APs:</span> ${d.wifi?.ap_count||0} &nbsp;
+        <span style="color:var(--txt3)">Source:</span> ${d.rf?.source||'—'}
+      </div>
+      ${d.threats?.length ? `<div style="flex:1;min-width:200px">
+        <div style="font-size:10px;color:var(--txt3);letter-spacing:1px;margin-bottom:6px">THREATS AT THIS POSITION:</div>
+        ${d.threats.map(t=>`<div class="threat-item ${t.severity}" style="margin-bottom:5px">
+          <div class="ti-head"><div class="ti-label ${t.severity}">${t.label}</div>
+          <div class="sev-badge ${t.severity}">${t.severity}</div></div>
+          <div class="ti-detail">${t.detail||''}</div>
+        </div>`).join('')}
+      </div>` : '<div style="color:var(--grn2);font-size:12px;font-family:var(--mono)">✓ No threats at this position</div>'}
+    </div>`;
+}
+
+// ── RF View ───────────────────────────────────────────────────────
+function updateRFView(rf) {
+  // Spectrum bars
+  const bars = document.getElementById('spec-bars');
+  bars.innerHTML = '';
+  const bands = rf.bands||[];
+  bands.forEach(b => {
+    const pct = Math.max(5, Math.min(100, ((b.peak_dbm||(-120)) + 120)));
+    const hot = (b.peak_dbm||(-120)) > -70;
+    bars.innerHTML += `<div class="spec-bar ${hot?'hot':''}" style="height:${pct}%;flex:1" title="${b.band}: ${b.peak_dbm} dBm"></div>`;
+  });
+
+  // Anomaly list
+  const anoms = rf.anomalies||[];
+  document.getElementById('rf-anom-count').textContent = `${anoms.length} detected`;
+  const el = document.getElementById('rf-anomaly-list');
+  if (anoms.length===0) {
+    el.innerHTML='<div class="empty" style="padding:20px"><div class="empty-msg" style="color:var(--grn2)">✓ No RF anomalies detected</div></div>';
+  } else {
+    el.innerHTML = anoms.map(a=>`
+      <div style="display:flex;justify-content:space-between;padding:8px 10px;
+        background:var(--bg3);border:1px solid var(--border);border-radius:3px;margin-bottom:5px">
+        <div>
+          <div style="font-weight:700;font-size:12px;color:var(--org)">${a.label}</div>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--txt2)">${a.band}</div>
+        </div>
+        <div style="text-align:right;font-family:var(--mono);font-size:11px">
+          <div style="color:var(--accent)">${a.freq_mhz} MHz</div>
+          <div style="color:var(--org)">${a.dbm} dBm</div>
+          <div style="color:var(--txt3)">+${a.above_noise} dB above noise</div>
+        </div>
+      </div>`).join('');
+  }
+  // Band detail
+  document.getElementById('rf-band-detail').innerHTML = bands.map(b=>`
+    <div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--border)">
+      <span style="color:var(--txt2)">${b.band}</span>
+      <span style="color:${(b.peak_dbm||(-120))>-70?'var(--org)':'var(--txt3)'}">${(b.peak_dbm||(-120)).toFixed(1)} dBm ${(b.anomalies||[]).length?'⚠':'✓'}</span>
+    </div>`).join('');
+}
+
+// ── BT View ───────────────────────────────────────────────────────
+function updateBTView(bt) {
+  const devices = bt.devices||[];
+  devices.forEach(d => S.allBtDevices[d.mac] = d);
+  document.getElementById('bt-total').textContent = Object.keys(S.allBtDevices).length;
+  document.getElementById('bt-close').textContent = bt.close_device_count||0;
+  document.getElementById('bt-anom').textContent  = bt.anomaly_count||0;
+  document.getElementById('bt-src').textContent   = bt.source||'—';
+
+  const el = document.getElementById('bt-device-list');
+  const all = Object.values(S.allBtDevices);
+  if (all.length===0) {
+    el.innerHTML='<div class="empty" style="padding:20px"><div class="empty-msg">No Bluetooth devices seen yet.</div></div>';
+    return;
+  }
+  el.innerHTML = all.sort((a,b)=>b.rssi-a.rssi).map(d=>{
+    const anom = (bt.anomalies||[]).find(a=>a.mac===d.mac);
+    const col  = anom ? (d.rssi>-50?'var(--red)':'var(--org)') : 'var(--txt2)';
+    return `<div style="display:flex;justify-content:space-between;align-items:center;
+      padding:7px 10px;background:var(--bg3);border:1px solid ${anom?'var(--bord2)':'var(--border)'};
+      border-radius:3px;margin-bottom:4px">
+      <div>
+        <div style="font-family:var(--mono);font-size:11px;color:${col}">${d.mac}</div>
+        <div style="font-size:12px;font-weight:600;color:var(--text)">${d.name||'<nameless>'}</div>
+        ${anom?`<div style="font-size:10px;color:var(--org)">⚠ ${anom.reasons?anom.reasons[0]:anom.label}</div>`:''}
+      </div>
+      <div style="text-align:right;font-family:var(--mono);font-size:11px">
+        <div style="color:${d.rssi>-60?'var(--red)':d.rssi>-75?'var(--org)':'var(--txt3)'}">${d.rssi} dBm</div>
+        <div style="color:var(--txt3)">${d.type||'BLE'}</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── WiFi View ─────────────────────────────────────────────────────
+function updateWifiView(wifi) {
+  const aps = wifi.aps||[];
+  aps.forEach(a => S.allWifiAPs[a.bssid] = a);
+  document.getElementById('wifi-aps').textContent    = Object.keys(S.allWifiAPs).length;
+  document.getElementById('wifi-close').textContent  = wifi.close_ap_count||0;
+  document.getElementById('wifi-hidden').textContent = wifi.hidden_ap_count||0;
+  document.getElementById('wifi-anom').textContent   = wifi.anomaly_count||0;
+
+  const el = document.getElementById('wifi-ap-list');
+  const all = Object.values(S.allWifiAPs);
+  if (all.length===0) {
+    el.innerHTML='<div class="empty" style="padding:20px"><div class="empty-msg">No WiFi APs seen yet.</div></div>';
+    return;
+  }
+  el.innerHTML = all.sort((a,b)=>b.power-a.power).map(a=>{
+    const anom = (wifi.anomalies||[]).find(x=>x.bssid===a.bssid);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;
+      padding:7px 10px;background:var(--bg3);border:1px solid var(--border);
+      border-radius:3px;margin-bottom:4px">
+      <div>
+        <div style="font-size:13px;font-weight:700;color:var(--text)">${a.essid||'<hidden>'}</div>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--txt3)">${a.bssid} ch${a.channel} ${a.privacy}</div>
+        ${anom?`<div style="font-size:10px;color:var(--org)">⚠ ${(anom.reasons||['Suspicious'])[0]}</div>`:''}
+      </div>
+      <div style="font-family:var(--mono);font-size:11px;color:${a.power>-60?'var(--red)':a.power>-75?'var(--org)':'var(--txt3)'};text-align:right">
+        ${a.power} dBm
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── Camera results ────────────────────────────────────────────────
+function renderCameraResults(d) {
+  const threats = d.all_threats||[];
+  document.getElementById('cam-count').textContent = `${threats.length} found`;
+  const badge = document.getElementById('badge-cam');
+  badge.textContent = threats.length;
+  badge.classList.toggle('show', threats.length>0);
+
+  const grid = document.getElementById('cam-grid');
+  if (threats.length===0) {
+    grid.innerHTML=`<div class="empty" style="grid-column:1/-1"><div class="empty-icon" style="color:var(--green)">✓</div>
+      <div class="empty-msg" style="color:var(--green)">No cameras detected on the network.</div>
+      <div class="empty-sub">Network appears clean. Source: ${d.source}</div></div>`;
+  } else {
+    grid.innerHTML = threats.map(t=>`
+      <div class="cam-card ${t.severity}">
+        <div class="cam-ip">${t.ip||'—'}</div>
+        <div class="cam-label">${t.label}</div>
+        <div class="cam-detail">${t.detail}</div>
+        ${t.url?`<div style="font-family:var(--mono);font-size:10px;color:var(--accent);margin-top:4px">${t.url}</div>`:''}
+        <div class="cam-sensor">${t.sensor}</div>
+        <div class="cam-sensor" style="color:${t.severity==='CRITICAL'?'var(--red)':'var(--org)'}">${t.severity}</div>
+      </div>`).join('');
+  }
+
+  // RTSP
+  const rtsp = d.rtsp_streams||[];
+  document.getElementById('rtsp-list').innerHTML = rtsp.length
+    ? rtsp.map(s=>`<div style="font-family:var(--mono);font-size:11px;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--red)">▶ LIVE STREAM:</span>
+        <a href="${s.url}" target="_blank" style="color:var(--accent)">${s.url}</a>
+      </div>`).join('')
+    : '<div style="font-family:var(--mono);font-size:11px;color:var(--grn2)">✓ No RTSP streams found</div>';
+
+  // ONVIF
+  const onvif = d.onvif_cameras||[];
+  document.getElementById('onvif-list').innerHTML = onvif.length
+    ? onvif.map(c=>`<div style="font-family:var(--mono);font-size:11px;padding:6px 0;border-bottom:1px solid var(--border)">
+        <span style="color:var(--red)">⚠ ONVIF:</span>
+        <span style="color:var(--accent)">${c.ip}</span>
+        ${c.url?`— <a href="${c.url}" target="_blank" style="color:var(--txt2)">${c.url}</a>`:''}
+      </div>`).join('')
+    : '<div style="font-family:var(--mono);font-size:11px;color:var(--grn2)">✓ No ONVIF cameras responded</div>';
+
+  log(`Camera scan: ${threats.length} cameras found via ${d.source}`,'ok');
+}
+
+// ── Threat management ─────────────────────────────────────────────
+function addThreat(t) {
+  S.threats.unshift(t);
+  updateThreatCounts();
+  renderThreats();
+  renderDashThreats();
+}
+
+function renderThreats() {
+  const el = document.getElementById('all-threats');
+  const badge = document.getElementById('badge-threats');
+  badge.textContent = S.threats.length;
+  badge.classList.toggle('show', S.threats.length>0);
+  if (S.threats.length===0) {
+    el.innerHTML='<div class="empty"><div class="empty-icon">✓</div><div class="empty-msg">No threats detected.</div></div>';
+    return;
+  }
+  el.innerHTML = S.threats.map(t=>`
+    <div class="threat-item ${t.severity}">
+      <div class="ti-head">
+        <div class="ti-label ${t.severity}">${t.label}</div>
+        <div class="sev-badge ${t.severity}">${t.severity}</div>
+      </div>
+      <div class="ti-detail">${t.detail||''}</div>
+      <div class="ti-tags">
+        ${t.sensor?`<span class="tag">${t.sensor}</span>`:''}
+        ${t.freq_mhz?`<span class="tag">${t.freq_mhz} MHz</span>`:''}
+        ${t.signal_dbm!=null?`<span class="tag">${t.signal_dbm} dBm</span>`:''}
+        ${t.ip?`<span class="tag">${t.ip}</span>`:''}
+        ${t.mac?`<span class="tag">${t.mac}</span>`:''}
+        ${t.risk_score!=null?`<span class="tag" style="color:${riskColor(t.risk_score)}">Risk: ${t.risk_score}</span>`:''}
+      </div>
+    </div>`).join('');
+}
+
+function renderDashThreats() {
+  const el  = document.getElementById('dash-threats');
+  const lbl = document.getElementById('dt-count');
+  lbl.textContent = S.threats.length ? `${S.threats.length} detected` : '';
+  if (S.threats.length===0) {
+    el.innerHTML='<div class="empty"><div class="empty-icon">✓</div><div class="empty-msg">No threats detected yet.</div></div>';
+    return;
+  }
+  el.innerHTML = S.threats.slice(0,5).map(t=>`
+    <div class="threat-item ${t.severity}" style="margin-bottom:6px">
+      <div class="ti-head">
+        <div class="ti-label ${t.severity}">${t.label}</div>
+        <div class="sev-badge ${t.severity}">${t.severity}</div>
+      </div>
+      <div class="ti-detail">${t.detail||''}</div>
+    </div>`).join('');
+}
+
+function updateThreatCounts() {
+  const crit = S.threats.filter(t=>t.severity==='CRITICAL').length;
+  const high = S.threats.filter(t=>t.severity==='HIGH').length;
+  const med  = S.threats.filter(t=>t.severity==='MEDIUM').length;
+  document.getElementById('ds-threats').textContent = S.threats.length;
+  document.getElementById('th-total').textContent   = S.threats.length;
+  document.getElementById('th-crit').textContent    = crit;
+  document.getElementById('th-high').textContent    = high;
+  document.getElementById('th-med').textContent     = med;
+}
+
+// ── Report ────────────────────────────────────────────────────────
+async function genReport() {
+  const r = await fetch('/api/report');
+  const d = await r.json();
+  const crit = S.threats.filter(t=>t.severity==='CRITICAL');
+  const high = S.threats.filter(t=>t.severity==='HIGH');
+
+  const lines = [
+    `╔═══════════════════════════════════════════════════════════╗`,
+    `║           TSCM SWEEP REPORT — CONFIDENTIAL                ║`,
+    `╚═══════════════════════════════════════════════════════════╝`,
+    ``,
+    `Generated : ${d.generated}`,
+    `Platform  : Raspberry Pi 3 — TSCM Sweep v2`,
+    `Sensors   : RF(${d.sensors.rf?'ONLINE':'SIM'}) BT(${d.sensors.bt?'ONLINE':'SIM'}) WiFi(${d.sensors.wifi?'ONLINE':'SIM'}) Cam-Detect(ACTIVE)`,
+    ``,
+    `─── SWEEP SUMMARY ───────────────────────────────────────────`,
+    `Cells Scanned : ${d.summary.cells}`,
+    `Max Risk Score: ${(d.summary.max_risk||0).toFixed(1)} / 100`,
+    `Avg Risk Score: ${(d.summary.avg_risk||0).toFixed(1)} / 100`,
+    `Elapsed Time  : ${Math.floor((d.summary.elapsed||0)/60)}m ${(d.summary.elapsed||0)%60}s`,
+    ``,
+    `─── THREAT SUMMARY ──────────────────────────────────────────`,
+    `Total Threats : ${d.summary.threats}`,
+    `  CRITICAL    : ${d.summary.critical}`,
+    `  HIGH        : ${high.length}`,
+    ``,
+  ];
+
+  if (d.threats.length === 0) {
+    lines.push(`  ✓ No threats detected. Area appears clean.`);
+  } else {
+    lines.push(`─── THREAT DETAILS ──────────────────────────────────────────`);
+    d.threats.forEach((t,i) => {
+      lines.push(``, `[${i+1}] ${t.label}`);
+      lines.push(`    Severity : ${t.severity}`);
+      lines.push(`    Sensor   : ${t.sensor||'—'}`);
+      if (t.freq_mhz)    lines.push(`    Freq     : ${t.freq_mhz} MHz`);
+      if (t.signal_dbm)  lines.push(`    Signal   : ${t.signal_dbm} dBm`);
+      if (t.ip)          lines.push(`    IP       : ${t.ip}`);
+      if (t.mac)         lines.push(`    MAC      : ${t.mac}`);
+      if (t.detail)      lines.push(`    Detail   : ${t.detail}`);
+      if (t.risk_score)  lines.push(`    Risk     : ${t.risk_score}/100`);
+    });
+  }
+
+  lines.push(``, `─── HEAT MAP DATA ───────────────────────────────────────────`);
+  d.heat_data.forEach(h => {
+    if (h.risk_score > 30)
+      lines.push(`  X:${h.x} Y:${h.y}  Risk:${h.risk_score.toFixed(0)}  [${h.risk_level}]`);
+  });
+
+  lines.push(``, `─────────────────────────────────────────────────────────────`);
+  lines.push(`CLASSIFICATION: SENSITIVE — For authorized personnel only`);
+  lines.push(`TSCM Sweep Tool v2 — github.com/your-org/tscm`);
+
+  document.getElementById('report-out').textContent = lines.join('\n');
+  setStep(4);
+  log('Report generated','ok');
+}
+
+function copyReport() {
+  navigator.clipboard.writeText(document.getElementById('report-out').textContent)
+    .then(()=>log('Report copied to clipboard','ok'));
+}
+function printReport() { window.print(); }
+
+// ── Heat map canvas ────────────────────────────────────────────────
+function initCanvas() {
+  const wrap = document.getElementById('hm-wrap');
+  const W = wrap.clientWidth  - 32;
+  const H = wrap.clientHeight - 32;
+  C.width  = Math.floor(W / S.cols) * S.cols;
+  C.height = Math.floor(H / S.rows) * S.rows;
+  cw = C.width  / S.cols;
+  ch = C.height / S.rows;
+  drawHeat();
+}
+
+function drawHeat() {
+  cx.clearRect(0,0,C.width,C.height);
+  cx.fillStyle='#0b0f17';
+  cx.fillRect(0,0,C.width,C.height);
+
+  for (let y=0;y<S.rows;y++) {
+    for (let x=0;x<S.cols;x++) {
+      const cell = S.heatData[`${x},${y}`];
+      const px=x*cw, py=y*ch;
+      if (cell) {
+        const sc = cell.risk_score;
+        cx.fillStyle = heatColor(sc, .75);
+        cx.fillRect(px,py,cw,ch);
+        if (sc>=55) {
+          const g = cx.createRadialGradient(px+cw/2,py+ch/2,0,px+cw/2,py+ch/2,cw*.8);
+          g.addColorStop(0,heatColor(sc,.4));
+          g.addColorStop(1,'transparent');
+          cx.fillStyle=g;
+          cx.fillRect(px-cw*.3,py-ch*.3,cw*1.6,ch*1.6);
+        }
+        cx.fillStyle=sc>=45?'#fff':'rgba(255,255,255,.65)';
+        cx.font=`bold ${Math.min(cw,ch)*.3}px 'JetBrains Mono'`;
+        cx.textAlign='center'; cx.textBaseline='middle';
+        cx.fillText(Math.round(sc),px+cw/2,py+ch/2);
+      } else {
+        cx.strokeStyle='#1c2d3d'; cx.lineWidth=.5;
+        cx.strokeRect(px+.5,py+.5,cw-1,ch-1);
+        cx.fillStyle='#1c2d3d';
+        cx.font=`${Math.min(cw,ch)*.18}px 'JetBrains Mono'`;
+        cx.textAlign='center'; cx.textBaseline='middle';
+        cx.fillText(`${x},${y}`,px+cw/2,py+ch/2);
+      }
+    }
+  }
+  // Grid lines
+  cx.strokeStyle='rgba(28,45,61,.9)'; cx.lineWidth=.5;
+  for (let x=0;x<=S.cols;x++) { cx.beginPath();cx.moveTo(x*cw,0);cx.lineTo(x*cw,C.height);cx.stroke(); }
+  for (let y=0;y<=S.rows;y++) { cx.beginPath();cx.moveTo(0,y*ch);cx.lineTo(C.width,y*ch);cx.stroke(); }
+}
+
+function heatColor(s,a=1) {
+  if (s>=80) return `rgba(255,51,51,${a})`;
+  if (s>=60) return `rgba(255,100,0,${a})`;
+  if (s>=40) return `rgba(255,200,0,${a})`;
+  if (s>=20) return `rgba(80,220,80,${a})`;
+  return `rgba(0,180,80,${a})`;
+}
+function riskColor(s) {
+  if (s>=80) return '#ff3333'; if (s>=60) return '#ff8800';
+  if (s>=40) return '#ffd000'; if (s>=20) return '#7fff00';
+  return '#00e87a';
+}
+
+C.addEventListener('click', e=>{
+  const rect=C.getBoundingClientRect();
+  const sx=C.width/rect.width, sy=C.height/rect.height;
+  const nx=Math.floor((e.clientX-rect.left)*sx/cw);
+  const ny=Math.floor((e.clientY-rect.top)*sy/ch);
+  if (nx>=0&&nx<S.cols&&ny>=0&&ny<S.rows) { S.x=nx;S.y=ny; updatePos(); moveCursor(nx,ny); }
+});
+
+// ── Position movement ─────────────────────────────────────────────
+function mv(dx,dy) {
+  S.x = Math.max(0,Math.min(S.cols-1,S.x+dx));
+  S.y = Math.max(0,Math.min(S.rows-1,S.y+dy));
+  updatePos(); moveCursor(S.x,S.y);
+}
+
+function updatePos() {
+  document.getElementById('px').textContent=S.x;
+  document.getElementById('py').textContent=S.y;
+  document.getElementById('hm-pos').textContent=`${S.x},${S.y}`;
+}
+
+function moveCursor(x,y) {
+  const wrap=document.getElementById('hm-wrap');
+  const rect=C.getBoundingClientRect();
+  const wRect=wrap.getBoundingClientRect();
+  const px=rect.left-wRect.left+(x+.5)*cw*(rect.width/C.width);
+  const py=rect.top-wRect.top+(y+.5)*ch*(rect.height/C.height);
+  const cur=document.getElementById('hm-cursor');
+  cur.style.left=px+'px'; cur.style.top=py+'px';
+}
+
+document.addEventListener('keydown',e=>{
+  const map={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
+  const d=map[e.key];
+  if (d) { e.preventDefault(); mv(d[0],d[1]); }
+  if (e.key===' '||e.key==='Enter') { e.preventDefault(); logPos(); }
+});
+
+// ── Mode & UI helpers ─────────────────────────────────────────────
+function setMode(m) {
+  const chip = document.getElementById('mode-chip');
+  const labels = {idle:'◉ IDLE',sweeping:'◉ SWEEPING',complete:'✓ COMPLETE',alert:'⚠ ALERT'};
+  chip.textContent = labels[m]||labels.idle;
+  chip.className   = `mode-chip ${m==='sweeping'?'sweep':m==='alert'?'alert':''}`;
+  document.getElementById('bb-mode').textContent = labels[m]||'◉ IDLE';
+}
+function setActivity(t) { document.getElementById('bb-mode').textContent=t; }
+
+function setStep(n) {
+  for(let i=1;i<=4;i++){
+    const el=document.getElementById('ws'+i);
+    if(i<n)el.className='wstep done';
+    else if(i===n)el.className='wstep active';
+    else el.className='wstep';
+  }
+}
+
+function showToast(t) {
+  const el = document.getElementById('toast');
+  const col = t.severity==='CRITICAL'?'var(--red)':t.severity==='HIGH'?'var(--org)':'var(--yel)';
+  document.getElementById('toast-body').innerHTML=`
+    <div style="color:${col};font-weight:700;font-size:12px;margin-bottom:4px">⚠ ${t.label}</div>
+    <div style="font-family:var(--mono);font-size:10px;color:var(--txt2)">${t.detail||''}</div>
+    <div style="font-family:var(--mono);font-size:9px;color:var(--txt3);margin-top:5px">${t.severity} — click threats tab for details</div>`;
+  el.style.borderColor = col;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(()=>el.classList.remove('show'),6000);
+  if (t.severity==='CRITICAL') {
+    document.body.style.boxShadow='inset 0 0 60px rgba(255,51,51,.25)';
+    setTimeout(()=>document.body.style.boxShadow='',900);
+  }
+}
+
+// ── Clock & timer ─────────────────────────────────────────────────
+setInterval(()=>{
+  document.getElementById('clock').textContent=new Date().toTimeString().slice(0,8);
+},1000);
+function startTimer() {
+  clearInterval(window._tmr);
+  window._tmr=setInterval(()=>{
+    if(!S.startTime) return;
+    const sec=Math.floor((Date.now()-S.startTime)/1000);
+    const m=String(Math.floor(sec/60)).padStart(2,'0');
+    const s=String(sec%60).padStart(2,'0');
+    document.getElementById('ds-elapsed').textContent=`${m}:${s}`;
+    const total=S.cols*S.rows;
+    const pct=Math.min(100,(S.scanCount/total)*100);
+    document.getElementById('pbar').style.width=pct+'%';
+  },1000);
+}
+
+// ── Log ────────────────────────────────────────────────────────────
+function log(msg,type='info') {
+  const el=document.getElementById('log');
+  const ts=new Date().toTimeString().slice(0,8);
+  const d=document.createElement('div');
+  d.className=`ll ${type}`;
+  d.textContent=`[${ts}] ${msg}`;
+  el.appendChild(d);
+  el.scrollTop=el.scrollHeight;
+  while(el.children.length>300) el.removeChild(el.firstChild);
+}
+
+// ── Init ────────────────────────────────────────────────────────────
+window.addEventListener('resize',()=>{ initCanvas(); moveCursor(S.x,S.y); });
+initCanvas();
+log('TSCM Sweep v2 initialized — all systems nominal','ok');
+log('Configure room → Begin Sweep → Walk grid → Log positions (SPACE)','info');
+</script>
+</body>
+</html>

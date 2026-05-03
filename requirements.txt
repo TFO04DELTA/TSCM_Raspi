@@ -1,0 +1,5 @@
+flask>=3.0
+flask-socketio>=5.3
+pyrtlsdr>=0.3.0
+pyserial>=3.5
+scapy>=2.5
